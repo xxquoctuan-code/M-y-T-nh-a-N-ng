@@ -82,7 +82,35 @@ jobs:
               }
           }
           EOF
+      - name: Them logo
+        run: |
+          res=app/src/main/res
+          mkdir -p $res/mipmap-anydpi-v26 $res/drawable $res/values
 
+          cat > $res/values/colors.xml <<'EOF'
+          <resources><color name="logo_bg">#2447D8</color></resources>
+          EOF
+
+          cat > $res/drawable/logo.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#FFFFFF" android:pathData="M38,26h32a6,6 0,0 1,6 6v44a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-44a6,6 0,0 1,6 -6z"/>
+            <path android:fillColor="#17233A" android:pathData="M38,32h32v13h-32z"/>
+            <path android:fillColor="#2447D8" android:pathData="M38,51h8v8h-8zM50,51h8v8h-8zM38,63h8v8h-8zM50,63h8v8h-8z"/>
+            <path android:fillColor="#FFB81F" android:pathData="M62,51h8v20h-8z"/>
+          </vector>
+          EOF
+
+          cat > $res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/logo_bg"/>
+            <foreground android:drawable="@drawable/logo"/>
+          </adaptive-icon>
+          EOF
+
+          sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' app/src/main/AndroidManifest.xml
+          sed -i 's/minSdk 24/minSdk 26/' app/build.gradle
       - run: gradle :app:assembleDebug
 
       - uses: actions/upload-artifact@v6
