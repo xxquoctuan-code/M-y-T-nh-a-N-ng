@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Máy Tính</title>
+<meta name="claude:search" content="Máy tính bỏ túi giao diện điện thoại. Cộng, trừ, nhân, chia nhiều số, hiện từng số đã nhập kèm kết quả tạm tính và lưu lịch sử phép tính.">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#dfe5ee;--body:#f6f8fb;--ink:#17233a;--mut:#66738a;--key:#fff;--fn:#d8e0ec;--op:#2447d8;--eq:#ffb81f;--tape:#fffbea;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#070b14;--body:#121a2b;--ink:#eef2fa;--mut:#95a2bb;--key:#1f2a42;--fn:#33415f;--op:#4c6ef5;--tape:#1b2234}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#070b14;--body:#121a2b;--ink:#eef2fa;--mut:#95a2bb;--key:#1f2a42;--fn:#33415f;--op:#4c6ef5;--tape:#1b2234}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:'Be Vietnam Pro',system-ui,sans-serif;display:flex;justify-content:center;align-items:center;font-variant-numeric:tabular-nums}
+main{width:100%;max-width:400px;height:100%;max-height:820px;background:var(--body);display:flex;flex-direction:column;padding:14px;gap:10px;overflow-y:auto}
+@media(min-width:500px){main{border-radius:32px}}
+header{gap:6px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:17px;font-weight:600}
+button{font:inherit;border:0;cursor:pointer;color:var(--ink);background:var(--key);touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--eq)}
+header button{padding:7px 14px;border-radius:99px;font-size:14px}
+#tape{flex:1;min-height:60px;overflow-y:auto;background:var(--tape);border-radius:14px;padding:8px 14px;font-size:15px}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:8px;padding:5px 0;border-bottom:1px dashed var(--fn)}
+.row small,.empty{color:var(--mut);font-size:13px}
+.item{display:block;width:100%;text-align:right;background:none;padding:8px 0;border-bottom:1px dashed var(--fn);overflow-wrap:anywhere}
+.item span{display:block;color:var(--mut);font-size:13px}
+#expr{color:var(--mut);text-align:right;min-height:22px;max-height:66px;overflow-y:auto;overflow-wrap:anywhere;flex:none}
+#out{text-align:right;font-size:46px;font-weight:500;line-height:1.2;overflow-wrap:anywhere;flex:none}
+#keys{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;flex:none}
+#keys button{height:clamp(46px,8.6vh,68px);border-radius:18px;font-size:24px}
+#keys button:active{filter:brightness(.85)}
+#keys .fn{background:var(--fn)}
+#keys .op{background:var(--op);color:#fff}
+#keys .eq{background:var(--eq);color:#17233a}
+#sci{display:none;grid-template-columns:repeat(5,1fr);gap:6px;flex:none}
+.kh #sci{display:grid}
+#sci button{height:clamp(30px,4.2vh,40px);border-radius:12px;font-size:15px;background:var(--fn)}
+.kh #keys{gap:6px}
+.kh #keys button{height:clamp(38px,6.2vh,58px);font-size:21px;border-radius:14px}
+dialog{margin:auto;width:min(94vw,380px);max-height:88vh;border:0;border-radius:18px;padding:16px;background:var(--body);color:var(--ink)}
+dialog>*,#fs label{display:block;width:100%;margin-bottom:8px}
+dialog select,dialog input{font:inherit;width:100%;padding:8px;border-radius:10px;border:1px solid var(--fn);background:var(--key);color:var(--ink)}
+dialog button{padding:10px;border-radius:12px}
+#go{background:var(--eq);color:#17233a}
+#res{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<header><button id="tb">Công cụ</button><div><button id="sm" aria-pressed="false">Khoa học</button> <button id="hb">Lịch sử</button> <button id="clr" hidden>Xóa lịch sử</button></div></header>
+<div id="tape" aria-live="polite"></div>
+<div id="expr"></div>
+<div id="out">0</div>
+<div id="sci"></div>
+<div id="keys"></div>
+</main>
+<dialog id="dlg"><select id="sel" aria-label="Chọn công cụ"></select><div id="fs"></div><button id="go">Tính</button><div id="res" aria-live="polite"></div><button id="x">Đóng</button></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let t=[],cur='',done=null,view=false,deg=true,hist=[];
+try{hist=JSON.parse(localStorage.getItem('calc-hist'))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem('calc-hist',JSON.stringify(hist))}catch(e){}};
+const isOp=x=>['+','−','×','÷','^','nCr','nPr'].includes(x);
+const isOpen=x=>x.endsWith('(')&&!x.includes('|');
+const isSym=x=>isOp(x)||isOpen(x)||x===')';
+const val=x=>x.includes('|')?x.split('|')[1]:x;
+const clean=n=>isFinite(n)?String(+n.toPrecision(12)):'Lỗi';
+const show=x=>isSym(x)?x:x.includes('|')?x.split('|')[0]:x[0]==='-'?'('+fmt(x)+')':fmt(x);
+const norm=x=>x.includes('|')?x:String(+x);
+function fmt(s){
+  s=String(s);
+  if(s==='Lỗi'||s.includes('e'))return s.replace('.',',');
+  const [a,b]=s.split('.');
+  return a.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(b!==undefined?','+b:'');
+}
+function calc(src){
+  const a=src.slice();
+  while(a.length&&(isOp(a[a.length-1])||isOpen(a[a.length-1])))a.pop();
+  let i=0;
+  const expr=()=>{let v=term();while(a[i]==='+'||a[i]==='−'){const o=a[i++],n=term();v=o==='+'?v+n:v-n}return v};
+  const term=()=>{let v=comb();while(a[i]==='×'||a[i]==='÷'){const o=a[i++],n=comb();v=o==='×'?v*n:v/n}return v};
+  const comb=()=>{let v=pow();while(a[i]==='nCr'||a[i]==='nPr'){const o=a[i++],k=pow();v=choose(v,k,o)}return v};
+  const pow=()=>{const v=atom();if(a[i]==='^'){i++;return v**pow()}return v};
+  const atom=()=>{const x=a[i++];if(x==='−')return -pow();if(x==='+')return pow();
+    if(x!==undefined&&isOpen(x)){const v=expr();if(a[i]===')')i++;return x==='('?v:F[x==='10^('?'10ˣ':x.slice(0,-1)][1](v)}return x===undefined?NaN:+val(x)};
+  return clean(expr());
+}
+const line=a=>a.map(show).join(' ');
+const all=()=>cur===''?t:[...t,cur];
+function render(){
+  const a=done?done.a:all();
+  const last=[...t].reverse().find(x=>!isSym(x));
+  const v=cur!==''?cur:last||'0';
+  $('out').textContent=done?(asF&&frac(+done.r))||fmt(done.r):v.includes('|')?fmt(clean(+val(v))):fmt(v);
+  $('out').style.fontSize=$('out').textContent.length>11?'30px':'';
+  $('expr').textContent=done?line(a)+' =':line(a);
+  $('expr').scrollTop=1e6;
+  $('hb').textContent=view?'Đóng':'Lịch sử';
+  $('clr').hidden=!view;
+  const box=$('tape');box.innerHTML='';
+  const add=(tag,cls,html)=>{const e=document.createElement(tag);e.className=cls;e.innerHTML=html;box.append(e);return e};
+  if(view){
+    if(!hist.length)add('p','empty','Chưa có phép tính nào. Bấm = để lưu vào đây.');
+    hist.forEach(h=>{
+      if(!Array.isArray(h.a))return;
+      add('button','item','<span></span><b></b>');
+      const e=box.lastChild;
+      e.children[0].textContent=line(h.a)+' =';
+      e.children[1].textContent=fmt(h.r);
+      e.onclick=()=>{t=[];cur=String(h.r);done=null;view=false;render()};
+    });
+    return;
+  }
+  if(!a.length)add('p','empty','Các số bạn tính sẽ hiện lần lượt ở đây.');
+  let n=0,sym='';
+  a.forEach((x,i)=>{
+    if(isSym(x)){sym+=x;return}
+    add('div','row','<b></b><span></span><small></small>');
+    const c=box.lastChild.children;
+    c[0].textContent=sym.replace(/^\)+/,'');sym='';
+    c[1].textContent=show(x);
+    c[2].textContent=++n>1?'tạm tính: '+fmt(calc(a.slice(0,i+1))):'số thứ 1';
+  });
+  box.scrollTop=1e6;
+}
+const choose=(n,k,o)=>{if(!Number.isInteger(n)||!Number.isInteger(k)||k<0||k>n||n>1000)return NaN;let r=1;for(let j=0;j<k;j++)r=o==='nPr'?r*(n-j):r*(n-j)/(j+1);return Math.round(r)};
+const PRE=['sin','cos','tan','sin⁻¹','cos⁻¹','tan⁻¹','ln','log','√','∛','10ˣ'];
+let asF=false,ans=hist[0]?hist[0].r:'0';
+function frac(x){
+  let v=Math.abs(x),h=1,h0=0,k=0,k0=1;
+  for(let j=0;j<20;j++){
+    const q=Math.floor(v);[h,h0]=[q*h+h0,h];[k,k0]=[q*k+k0,k];
+    if(k>10000)break;
+    if(Math.abs(h/k-Math.abs(x))<1e-10)return k===1?null:(x<0?'-':'')+h+'/'+k;
+    v=1/(v-q);
+  }
+  return null;
+}
+const rad=x=>deg?x*Math.PI/180:x;
+const ang=x=>deg?x*180/Math.PI:x;
+const zero=n=>Math.abs(n)<1e-12?0:n;
+const fact=n=>{if(n<0||n>170||!Number.isInteger(n))return NaN;let r=1;while(n>1)r*=n--;return r};
+const F={
+  sin:[l=>'sin('+l+')',x=>zero(Math.sin(rad(x)))],
+  cos:[l=>'cos('+l+')',x=>zero(Math.cos(rad(x)))],
+  tan:[l=>'tan('+l+')',x=>Math.abs(Math.cos(rad(x)))<1e-12?NaN:zero(Math.tan(rad(x)))],
+  'sin⁻¹':[l=>'sin⁻¹('+l+')',x=>ang(Math.asin(x))],
+  'cos⁻¹':[l=>'cos⁻¹('+l+')',x=>ang(Math.acos(x))],
+  'tan⁻¹':[l=>'tan⁻¹('+l+')',x=>ang(Math.atan(x))],
+  ln:[l=>'ln('+l+')',Math.log],log:[l=>'log('+l+')',Math.log10],
+  '√':[l=>'√('+l+')',Math.sqrt],'∛':[l=>'∛('+l+')',Math.cbrt],
+  'x²':[l=>'('+l+')²',x=>x*x],'1/x':[l=>'1/('+l+')',x=>1/x],
+  'n!':[l=>'('+l+')!',fact],'10ˣ':[l=>'10^('+l+')',x=>10**x],
+  'x³':[l=>'('+l+')³',x=>x**3],
+  neg:[l=>'−('+l+')',x=>-x]
+};
+function press(k){
+  view=false;
+  if(k==='a/b'){asF=!asF;render();return}
+  asF=false;
+  if(k==='xʸ')k='^';
+  if(done){
+    const r=done.r;
+    if(isOp(k)||(F[k]&&!PRE.includes(k))||k==='%'||k==='±'){cur=r==='Lỗi'?'':r;t=[];done=null}
+    else if(k!=='='){t=[];cur='';done=null}
+  }
+  const closed=cur===''&&t[t.length-1]===')';
+  if(/^[\d,]$/.test(k)){
+    if(closed)t.push('×');
+    if(cur.includes('|'))cur='';
+    if(k===','){if(!/[.e]/.test(cur))cur=(cur||'0')+'.'}
+    else if(cur.replace(/\D/g,'').length<15)cur=cur==='0'?k:cur==='-0'?'-'+k:cur+k;
+  }else if(isOp(k)){
+    if(cur!==''){t.push(norm(cur),k);cur=''}
+    else if(closed)t.push(k);
+    else if(isOp(t[t.length-1]))t[t.length-1]=k;
+  }else if(k==='('||k==='π'||k==='e'||k==='Ans'||PRE.includes(k)){
+    if(cur!==''){t.push(norm(cur),'×');cur=''}else if(closed)t.push('×');
+    if(k==='(')t.push(k);
+    else if(PRE.includes(k))t.push(k==='10ˣ'?'10^(':k+'(');
+    else cur=k+'|'+(k==='π'?Math.PI:k==='e'?Math.E:ans);
+  }else if(k===')'){
+    const open=t.filter(isOpen).length-t.filter(x=>x===')').length;
+    if(open>0&&(cur!==''||closed)){if(cur!=='')t.push(norm(cur));t.push(k);cur=''}
+  }else if(k==='C'){t=[];cur=''}
+  else if(k==='⌫'){
+    if(cur!=='')cur=/[|e]/.test(cur)?'':cur.slice(0,-1).replace(/^-$/,'');
+    else if(t.length){if(isOp(t.pop())&&t[t.length-1]!==')')cur=t.pop()}
+  }else if(k==='±'&&cur!==''&&!cur.includes('|'))cur=cur[0]==='-'?cur.slice(1):'-'+cur;
+  else if(k==='%'&&cur!=='')cur=clean(val(cur)/100);
+  else if(F[k]||k==='±'){
+    const [label,f]=F[k==='±'?'neg':k];
+    if(closed){
+      let j=t.length-1,d=0;
+      do{if(t[j]===')')d++;if(isOpen(t[j]))d--}while(d&&j--);
+      const g=t.splice(j);
+      cur=label(line(g))+'|'+clean(f(+calc(g)));
+    }else if(cur!=='')cur=label(cur.includes('|')?show(cur):fmt(cur))+'|'+clean(f(+val(cur)));
+  }else if(k==='='&&!done&&(t.length||cur.includes('|'))){
+    const a=all().map(x=>isSym(x)?x:norm(x));
+    while(a.length&&(isOp(a[a.length-1])||isOpen(a[a.length-1])))a.pop();
+    let open=a.filter(isOpen).length-a.filter(x=>x===')').length;
+    while(open-->0)a.push(')');
+    done={a,r:calc(a)};t=[];cur='';if(done.r!=='Lỗi')ans=done.r;
+    if(done.r!=='Lỗi'){hist.unshift(done);hist=hist.slice(0,30);save()}
+  }
+  render();
+}
+['(',')','π','e','Độ','sin','cos','tan','ln','log','sin⁻¹','cos⁻¹','tan⁻¹','√','∛','x²','xʸ','1/x','n!','10ˣ','nCr','nPr','x³','Ans','a/b'].forEach(k=>{
+  const b=document.createElement('button');
+  b.textContent=k;
+  b.onclick=k==='Độ'?()=>{deg=!deg;b.textContent=deg?'Độ':'Rad'}:()=>press(k);
+  $('sci').append(b);
+});
+$('sm').onclick=()=>{
+  const on=document.querySelector('main').classList.toggle('kh');
+  $('sm').textContent=on?'Cơ bản':'Khoa học';
+  $('sm').setAttribute('aria-pressed',on);
+};
+['C','⌫','%','÷','7','8','9','×','4','5','6','−','1','2','3','+','±','0',',','='].forEach(k=>{
+  const b=document.createElement('button');
+  b.textContent=k;
+  b.className=k==='='?'eq':isOp(k)?'op':['C','⌫','%'].includes(k)?'fn':'';
+  if(k==='⌫')b.ariaLabel='Xóa một ký tự';
+  b.onclick=()=>press(k);
+  $('keys').append(b);
+});
+$('hb').onclick=()=>{view=!view;render()};
+$('clr').onclick=()=>{hist=[];save();render()};
+const T={
+  'Phương trình bậc 2':['a','b','c'],
+  'Phương trình bậc 3':['a','b','c','d'],
+  'Hệ 2 ẩn (ax + by = c)':['a1','b1','c1','a2','b2','c2'],
+  'Hệ 3 ẩn (ax + by + cz = d)':['a1','b1','c1','d1','a2','b2','c2','d2','a3','b3','c3','d3'],
+  'Thống kê':['Dãy số, cách nhau bằng dấu cách'],
+  'Bảng giá trị f(x)':['f(x), ví dụ x^2-3x+2','x từ','đến','bước']
+};
+const num=s=>{const p=s.trim().replace(/,/g,'.').split('/');return p.some(x=>x==='')||p.length>2?NaN:p.length>1?p[0]/p[1]:+p[0]};
+const out=x=>{const c=+clean(x);return Math.abs(c)<1e-11?'0':frac(c)?fmt(String(c))+' ('+frac(c)+')':fmt(String(c))};
+const cplx=(re,im)=>(Math.abs(re)<1e-11?'':out(re)+' ')+'± '+fmt(clean(Math.abs(im)))+'i';
+function quad(a,b,c){
+  const D=b*b-4*a*c,tol=1e-12*Math.max(b*b,Math.abs(4*a*c));
+  if(Math.abs(D)<=tol)return 'Nghiệm kép x = '+out(-b/2/a);
+  if(D<0)return 'Không có nghiệm thực\nNghiệm phức: '+cplx(-b/2/a,Math.sqrt(-D)/2/a);
+  return 'x₁ = '+out((-b+Math.sqrt(D))/2/a)+'\nx₂ = '+out((-b-Math.sqrt(D))/2/a);
+}
+function cubic(a,b,c,d){
+  const s=-b/3/a,p=(3*a*c-b*b)/(3*a*a),q=(2*b**3-9*a*b*c+27*a*a*d)/(27*a**3),D=(q/2)**2+(p/3)**3;
+  if(Math.abs(p)<1e-10&&Math.abs(q)<1e-10)return 'Nghiệm bội ba x = '+out(s);
+  if(Math.abs(D)<=1e-10*Math.max((q/2)**2,Math.abs((p/3)**3)))return 'x₁ = '+out(s+3*q/p)+'\nNghiệm kép x = '+out(s-1.5*q/p);
+  if(D>0){const u=Math.cbrt(-q/2+Math.sqrt(D)),v=Math.cbrt(-q/2-Math.sqrt(D));return 'x = '+out(s+u+v)+'\nHai nghiệm phức: '+cplx(s-(u+v)/2,(u-v)*Math.sqrt(3)/2)}
+  const m=2*Math.sqrt(-p/3),g=Math.acos(Math.max(-1,Math.min(1,3*q/p/m)))/3;
+  return [0,1,2].map(k=>'x'+'₁₂₃'[k]+' = '+out(s+m*Math.cos(g-2*Math.PI*k/3))).join('\n');
+}
+function system(v,n){
+  const M=[...Array(n)].map((_,i)=>v.slice(i*(n+1),(i+1)*(n+1)));
+  let r=0;
+  for(let c=0;c<n;c++){
+    let p=r;for(let i=r+1;i<n;i++)if(Math.abs(M[i][c])>Math.abs(M[p][c]))p=i;
+    if(Math.abs(M[p][c])<1e-10)continue;
+    [M[r],M[p]]=[M[p],M[r]];
+    M[r]=M[r].map((x,_,row)=>x/row[c]);
+    for(let i=0;i<n;i++)if(i!==r){const f=M[i][c];M[i]=M[i].map((x,j)=>x-f*M[r][j])}
+    r++;
+  }
+  if(r<n)return M.slice(r).some(row=>Math.abs(row[n])>1e-9)?'Hệ vô nghiệm':'Hệ có vô số nghiệm';
+  return M.map((row,i)=>'xyz'[i]+' = '+out(row[n])).join('\n');
+}
+function stats(text){
+  const a=text.trim().split(/[\s;]+/).map(num);
+  if(!text.trim()||a.some(isNaN))return 'Dãy số chưa hợp lệ';
+  const n=a.length,sum=a.reduce((x,y)=>x+y,0),m=sum/n,o=[...a].sort((x,y)=>x-y),ss=a.reduce((x,y)=>x+(y-m)**2,0);
+  return ['Cỡ mẫu n = '+n,'Tổng = '+out(sum),'Trung bình = '+out(m),'Trung vị = '+out((o[(n-1)>>1]+o[n>>1])/2),'Nhỏ nhất = '+out(o[0]),'Lớn nhất = '+out(o[n-1]),'Phương sai = '+out(ss/n),'Độ lệch chuẩn = '+out(Math.sqrt(ss/n)),n>1?'Độ lệch chuẩn hiệu chỉnh (n−1) = '+out(Math.sqrt(ss/(n-1))):''].join('\n');
+}
+function fx(text,x){
+  const src=text.toLowerCase().replace(/\s/g,'').replace(/,/g,'.').replace(/−/g,'-');
+  const m=src.match(/\d+(\.\d+)?|(sin|cos|tan|ln|log|sqrt)\(|pi|[xe()+\-*\/^]/g)||[];
+  if(!src||m.join('')!==src)return null;
+  const a=[];let value=false;
+  for(const w of m){
+    const op={'+':'+','-':'−','*':'×','/':'÷','^':'^'}[w];
+    if(op){a.push(op);value=false;continue}
+    if(w===')'){a.push(w);value=true;continue}
+    if(value)a.push('×');
+    value=!w.endsWith('(');
+    a.push(w==='x'?'x|'+x:w==='pi'?'π|'+Math.PI:w==='e'?'e|'+Math.E:w==='sqrt('?'√(':w);
+  }
+  return calc(a);
+}
+function table(f,from,to,step){
+  const a=num(from),b=num(to),h=num(step);
+  if(!(h>0&&b>=a))return 'Cần: bước > 0 và "đến" không nhỏ hơn "từ"';
+  if(fx(f,a)===null)return 'Hàm số chưa hợp lệ';
+  const n=Math.floor((b-a)/h+1e-9),rows=[];
+  for(let i=0;i<=Math.min(n,99);i++){const x=+clean(a+i*h),y=fx(f,x);rows.push('x = '+fmt(String(x))+'   f(x) = '+(y==='Lỗi'?'không xác định':fmt(y)))}
+  return rows.join('\n')+(n>99?'\n(Chỉ hiện 100 dòng đầu)':'');
+}
+function solve(name,raw){
+  if(name==='Thống kê')return stats(raw[0]);
+  if(name.startsWith('Bảng'))return table(...raw);
+  const v=raw.map(num);
+  if(v.some(x=>!isFinite(x)))return 'Hãy nhập đủ các hệ số';
+  if(name.startsWith('Hệ'))return system(v,v.length===6?2:3);
+  if(v[0]===0)return 'Hệ số a phải khác 0';
+  return v.length===3?quad(...v):cubic(...v);
+}
+function build(){
+  $('fs').innerHTML='';$('res').textContent='';
+  T[$('sel').value].forEach(n=>{const l=document.createElement('label');l.textContent=n;l.append(document.createElement('input'));$('fs').append(l)});
+}
+Object.keys(T).forEach(n=>$('sel').add(new Option(n)));
+$('sel').onchange=build;
+$('tb').onclick=()=>{build();$('dlg').showModal()};
+$('x').onclick=()=>$('dlg').close();
+$('go').onclick=()=>{$('res').textContent=solve($('sel').value,[...$('fs').querySelectorAll('input')].map(i=>i.value))};
+addEventListener('keydown',e=>{
+  if($('dlg').open)return;
+  const m={'*':'×','/':'÷','-':'−','.':',',Enter:'=',Backspace:'⌫',Escape:'C'};
+  const k=m[e.key]||e.key;
+  if(/^[\d+×÷−,=%⌫C^()]$/.test(k)){e.preventDefault();press(k)}
+});
+render();
+</script>
+</body>
+</html>
